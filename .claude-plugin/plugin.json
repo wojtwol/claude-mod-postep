@@ -1,0 +1,9 @@
+{
+  "name": "postep",
+  "version": "0.1.0",
+  "description": "Postęp projektów przekładowych i prawnych: procent i szacunek czasu do końca w pasku nad polem wpisywania, z meldunków Claude'a.",
+  "author": { "name": "wojtwol", "url": "https://github.com/wojtwol" },
+  "homepage": "https://github.com/wojtwol/claude-mod-postep",
+  "repository": "https://github.com/wojtwol/claude-mod-postep",
+  "types": "./types/index.d.ts"
+}

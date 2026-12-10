@@ -1,0 +1,11 @@
+{
+  "name": "wojtwol-mody",
+  "owner": { "name": "wojtwol" },
+  "plugins": [
+    {
+      "name": "postep",
+      "source": "./",
+      "description": "Postęp projektów przekładowych i prawnych: procent i szacunek czasu do końca w pasku nad polem wpisywania."
+    }
+  ]
+}
