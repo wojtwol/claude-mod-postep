@@ -59,7 +59,7 @@ test('szacunek i opis wiersza', () => {
   const w = podsumuj(klucz(p.projekt, p.etap), p)
   expect(w.procent).toBe(25)
   expect(w.zostaloMin).toBe(180)
-  expect(opis(w)).toBe('segmenty: 100\u00a0/\u00a0400 · tempo 100/h · do końca ok. 3 h pracy')
+  expect(opis(w)).toBe('segmenty: 100\u00a0/\u00a0400 · zostało ok. 3 h pracy')
   expect(liczba(2273)).toBe('2273')
   expect(liczba(12345)).toBe('12\u00a0345')
   expect(liczba(2.5)).toBe('2,5')
@@ -76,6 +76,7 @@ test('meldunki rysują pasek z procentem i szacunkiem, na każdej powierzchni', 
   on('command.register', () => ({ value: { command: 'postep' } }))
   on('tool.register', () => ({ value: { tool: NARZEDZIE } }) as never)
   on('session.cwd', () => ({ value: 'C:/Projekty/umowa' }))
+  on('session.id', () => ({ value: 'S1' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
 
   await $.session.start({ cwd: 'C:/Projekty/umowa', surface: 'desktop', isInteractive: true })
@@ -104,7 +105,7 @@ test('meldunki rysują pasek z procentem i szacunkiem, na każdej powierzchni', 
     wszystkie: 200,
   })
   expect(JSON.stringify(drugi.content)).toContain('25%')
-  expect(JSON.stringify(drugi.content)).toContain('do końca ok. 1 h 30 min pracy')
+  expect(JSON.stringify(drugi.content)).toContain('zostało ok. 1 h 30 min pracy')
 
   // Inne odstępy i wielkość liter to ten sam projekt: jeden wiersz, nazwa z ostatniego meldunku.
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
@@ -112,8 +113,8 @@ test('meldunki rysują pasek z procentem i szacunkiem, na każdej powierzchni', 
     // Nazwa po lewej, wyraźny procent po prawej, pod nimi wykres i jedna linia szczegółów.
     expect((await ui.find({ type: 'Text', text: /^25%$/ }))?.props.weight).toBe('bold')
     expect((await ui.find({ type: 'Text', text: /umowa najmu/ }))?.text).toBe('umowa najmu EN-PL · Przekład')
-    expect((await ui.find({ type: 'Text', text: /tempo/ }))?.text).toBe(
-      'segmenty: 50\u00a0/\u00a0200 · tempo 100/h · do końca ok. 1 h 30 min pracy',
+    expect((await ui.find({ type: 'Text', text: /zostało/ }))?.text).toBe(
+      'segmenty: 50\u00a0/\u00a0200 · zostało ok. 1 h 30 min pracy',
     )
     const wypelnienie = (await ui.findAll({ type: 'Box' })).find(b => b.props.width === '25%')
     expect(wypelnienie?.props.backgroundColor).toBe('suggestion')
@@ -127,6 +128,7 @@ test('błędne liczby nie trafiają do paska', async ($, on) => {
   mock.clock(on)
   mock.store(on)
   on('session.cwd', () => ({ value: '/' }))
+  on('session.id', () => ({ value: 'S1' }))
 
   const wynik = await $.tool.run({ tool_use_id: 'toolu_9', tool: NARZEDZIE, projekt: 'opinia', jednostka: 'pytania', zrobione: 12, wszystkie: 10 })
   expect(wynik.deny).toContain('przekracza')
@@ -136,44 +138,56 @@ test('błędne liczby nie trafiają do paska', async ($, on) => {
   await ui.unmount()
 })
 
-test('nowa sesja w tym samym folderze pokazuje niedokończony projekt', async ($, on) => {
-  mock.clock(on, { now: 5 * 60 * MIN })
+test('pasek pokazuje jeden plik: ostatni meldowany w tej sesji, nie pliki innych sesji', async ($, on) => {
+  const zegar = mock.clock(on, { now: 5 * 60 * MIN })
+  const projekt = (nazwa: string, sesja: string, aktualizacja: number) => ({
+    projekt: nazwa,
+    etap: 'przekład',
+    jednostka: 'segmenty',
+    zrobione: 30,
+    wszystkie: 120,
+    historia: [
+      { t: 0, z: 0 },
+      { t: 60 * MIN, z: 30 },
+    ],
+    sesja,
+    utworzono: 0,
+    aktualizacja,
+  })
+  // Ten sam folder, dwie sesje: S1 (ta, wznowiona) i S2 (inna).
   mock.store(on, {
     projekty: {
-      'opinia – najem · analiza': {
-        projekt: 'opinia – najem',
-        etap: 'analiza',
-        jednostka: 'pytania',
-        zrobione: 3,
-        wszystkie: 12,
-        historia: [
-          { t: 0, z: 0 },
-          { t: 60 * MIN, z: 3 },
-        ],
-        folder: 'C:\\Sprawy\\najem\\',
-        utworzono: 0,
-        aktualizacja: 60 * MIN,
-      },
+      'umowa · przekład': projekt('umowa', 'S1', 60 * MIN),
+      'opinia · przekład': projekt('opinia', 'S2', 70 * MIN),
     },
   })
   on('command.register', () => ({ value: { command: 'postep' } }))
   on('tool.register', () => ({ value: { tool: NARZEDZIE } }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: 'S1' }))
+  on('session.cwd', () => ({ value: 'C:/x' }))
 
-  await $.session.start({ cwd: 'c:\\sprawy\\najem', surface: 'desktop', isInteractive: true })
+  await $.session.start({ cwd: 'C:/x', surface: 'desktop', isInteractive: true })
 
-  const ui = await $.ui.mount({ ...PASEK, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /^25%$/ }))?.text).toBe('25%')
+  let ui = await $.ui.mount({ ...PASEK, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^umowa · przekład$/ }))?.text).toBe('umowa · przekład')
+  expect(await ui.find({ type: 'Text', text: /opinia/ })).toBe(undefined)
   await ui.unmount()
 
-  const lista = await $.command.run({ command: 'postep', args: '', ...Z_KLAWIATURY })
-  expect(JSON.stringify(lista)).toContain('opinia – najem · analiza: 25%')
+  // Nowy etap tej samej sesji zastępuje poprzedni w pasku: zawsze jeden wiersz pliku.
+  await zegar.advance(MIN)
+  await $.tool.run({ tool_use_id: 'toolu_7', tool: NARZEDZIE, projekt: 'umowa', etap: 'weryfikacja', jednostka: 'segmenty', zrobione: 0, wszystkie: 120 })
+  ui = await $.ui.mount({ ...PASEK, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^umowa · weryfikacja$/ }))?.text).toBe('umowa · weryfikacja')
+  expect(await ui.find({ type: 'Text', text: /^umowa · przekład$/ })).toBe(undefined)
+  await ui.unmount()
 })
 
 const POCZATEK = (on: Parameters<typeof mock.env>[0]) => {
   on('command.register', () => ({ value: { command: 'postep' } }))
   on('tool.register', () => ({ value: { tool: NARZEDZIE } }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: 'S1' }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   mock.env(on, {})
 }

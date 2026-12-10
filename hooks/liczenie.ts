@@ -15,6 +15,8 @@ export type Projekt = {
   historia: Punkt[]
   /** Folder sesji, z której przyszedł ostatni meldunek. */
   folder?: string
+  /** Identyfikator sesji, z której przyszedł ostatni meldunek: po wznowieniu pokazuje ona swój plik. */
+  sesja?: string
   utworzono: number
   aktualizacja: number
 }
@@ -75,7 +77,7 @@ export function sprawdz(wejscie: Record<string, unknown>): Meldunek | string {
 }
 
 /** Dopisuje meldunek do projektu (albo zakłada projekt). Zmiana jednostki zaczyna historię od nowa. */
-export function dopisz(stary: Projekt | undefined, m: Meldunek, teraz: number, folder?: string): Projekt {
+export function dopisz(stary: Projekt | undefined, m: Meldunek, teraz: number, folder?: string, sesja?: string): Projekt {
   const punkt: Punkt = { t: teraz, z: m.zrobione }
   const ciagla = stary !== undefined && stary.jednostka.toLowerCase() === m.jednostka.toLowerCase()
 
@@ -87,6 +89,7 @@ export function dopisz(stary: Projekt | undefined, m: Meldunek, teraz: number, f
     wszystkie: m.wszystkie,
     historia: ciagla ? [...stary.historia, punkt].slice(-MAX_PUNKTOW) : [punkt],
     folder: folder ?? stary?.folder,
+    sesja: sesja ?? stary?.sesja,
     utworzono: stary?.utworzono ?? teraz,
     aktualizacja: teraz,
   }
@@ -160,13 +163,13 @@ export function liczba(x: number): string {
   return calk.length < 5 ? calk : calk.replace(/\B(?=(\d{3})+(?!\d))/g, NBSP)
 }
 
-/** Linia szczegółów pod wykresem: jednostki, tempo i czas do końca. */
+/** Linia szczegółów pod wykresem, krótko: ile zrobione i ile pracy zostało. */
 export function opis(w: Wiersz): string {
   const liczby = `${w.jednostka}: ${liczba(w.zrobione)}${NBSP}/${NBSP}${liczba(w.wszystkie)}`
   if (w.zrobione >= w.wszystkie) return `${liczby} · gotowe`
-  if (w.zostaloMin === undefined || w.tempoNaGodzine === undefined) return `${liczby} · szacunek czasu po kolejnym meldunku`
+  if (w.zostaloMin === undefined) return liczby
 
-  return `${liczby} · tempo ${liczba(w.tempoNaGodzine)}/h · do końca ${czas(w.zostaloMin)} pracy`
+  return `${liczby} · zostało ${czas(w.zostaloMin)} pracy`
 }
 
 /** „przed chwilą”, „12 min temu”, „3 h temu”, „2 dni temu”. */

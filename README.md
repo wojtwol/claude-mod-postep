@@ -40,10 +40,10 @@ Aktualizacja do nowszej wersji: `claude plugin marketplace update wojtwol-mody`,
 
 - Claude melduje postęp narzędziem `melduj` (`mcp__postep__melduj`): projekt, etap (opcjonalnie), jednostka (segmenty, strony, pozycje, pytania…), liczby „zrobione” i „wszystkie”. Liczby zliczone, łącznie dla całego etapu; przy kilku agentach melduje koordynator.
 - Reguła meldowania stoi w globalnym `CLAUDE.md` (krok 4 instalacji), a dodatkowo mod dopisuje ją do promptu systemowego (sekcja `postep:regula`) każdej rozmowy, która ma narzędzie `melduj`; pomija przebiegi bez ekranu (`-p`) i z `--bare`. Podagent nie melduje – melduje sesja główna.
-- Pasek pokazuje nazwę, wykres, procent, liczby, tempo na godzinę i czas pracy do końca. Najwyżej 3 projekty naraz.
+- Pasek pokazuje jeden plik: ostatnio meldowany w tej sesji projekt i etap – nazwę, wykres, procent, liczby i czas pracy do końca. Pliki innych sesji nie wchodzą do paska (`/postep` pokazuje listę wszystkich, `/postep pokaż <nazwa>` przełącza pasek na wybrany).
 - Szacunek: przyrosty między meldunkami przez czas między nimi. Odstęp dłuższy niż 90 min to przerwa – liczy się jako 90 min, gdy coś w nim przybyło, a jako zero, gdy nic. Szacunek pojawia się, gdy przybyło coś w co najmniej minucie pracy. Procent zaokrąglany w dół: 100% dopiero przy „zrobione = wszystkie”.
 - Każdy etap ma osobne tempo. Pamięć moda trzyma do 100 projektów i 60 ostatnich meldunków każdego.
-- Nowa sesja w folderze projektu pokazuje od razu jego niedokończone etapy meldowane w ostatnich 14 dniach.
+- Wznowiona albo ponownie uruchomiona sesja pokazuje od razu swój ostatni plik (mod pamięta, która sesja go meldowała).
 - Dolny wiersz paska, także bez projektów: kółka z zapełnieniem kontekstu tej sesji (jak `/context`), limitem 5 h i limitem 7 dni planu, z czasem do odnowienia. W terminalu kółko to znak ○ ◔ ◑ ◕ ●. Od 70% wskaźnik żółknie, od 90% czerwienieje; limit bez odczytu pokazuje „brak odczytu”.
 - Limity planu: sesja zna je tylko z odpowiedzi na własne zapytania, więc każda sesja zapisuje swój świeży odczyt we wspólnej pamięci moda (osobno dla każdego konta, po `CLAUDE_CODE_ACCOUNT_UUID`; gdzie tej zmiennej nie ma, pod jednym wspólnym kluczem), a pasek pokazuje najświeższy odczyt z dowolnej sesji tego konta, sprawdzając go co minutę. Odczyt starszy niż 15 min ma dopisek z wiekiem; limit, którego okno odnowiło się po odczycie, pokazuje „brak odczytu”.
 

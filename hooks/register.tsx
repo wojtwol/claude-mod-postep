@@ -23,10 +23,8 @@ import type { Limit, OdczytLimitow, Projekt } from './liczenie'
 
 const NARZEDZIE = 'mcp__postep__melduj'
 const MAGAZYN = 'projekty'
-/** Tyle projektów naraz pokazuje pasek jednej sesji. */
-const W_PASKU = 3
-/** Projekt z folderu sesji wraca do paska, gdy meldowano go w tylu ostatnich dniach. */
-const SWIEZY_DNI = 14
+/** Pasek sesji pokazuje jeden plik: ostatnio meldowany w tej sesji projekt i etap. */
+const W_PASKU = 1
 
 const klucze = atom({ plugin: 'postep', key: 'klucze' } as const, [], { shape: 'klucze-1' })
 const wiersze = atom({ plugin: 'postep', key: 'wiersze' } as const, [], { shape: 'wiersze-1' })
@@ -50,7 +48,7 @@ const OPIS_NARZEDZIA = [
   'strony, pozycje, punkty opinii, pytania) i na końcu etapu. Podawaj liczby zliczone, nie szacowane,',
   'zawsze łącznie dla całego etapu: gdy pracuje kilku agentów, melduje koordynator, nie każdy agent swoją część.',
   'Ten sam projekt zawsze pod tą samą nazwą, np. „umowa najmu EN-PL” albo „opinia – spółka”.',
-  'etap: np. przekład, weryfikacja, redakcja, analiza; każdy etap ma osobny pasek i osobne tempo.',
+  'etap: np. przekład, weryfikacja, redakcja, analiza; każdy etap ma osobne tempo, a pasek sesji pokazuje ostatnio meldowany plik i etap.',
 ].join(' ')
 
 /**
@@ -156,9 +154,6 @@ async function odswiezUzycie($: EngineInterface, opcje: { swiezy?: boolean; limi
 
 const naGore = (lista: readonly string[], k: string): string[] => [k, ...lista.filter(x => x !== k)].slice(0, W_PASKU)
 
-const tenSamFolder = (a?: string, b?: string): boolean =>
-  a !== undefined && b !== undefined && a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase()
-
 /** Projekt po nazwie podanej w poleceniu: dokładny klucz albo jedyne dopasowanie fragmentu. */
 function znajdz(m: Magazyn, tekst: string): { k: string } | { blad: string } {
   const szukane = czysc(tekst).toLowerCase()
@@ -207,16 +202,20 @@ export const register: Register = on => {
       },
     })
 
-    // Nowa sesja w folderze projektu od razu pokazuje jego niedokończone etapy.
+    // Wznowiona sesja pokazuje swój ostatni plik; pliki innych sesji zostają poza paskiem.
     const m = await wczytaj($)
-    const teraz = await $.clock.now()
-    const zFolderu = Object.entries(m)
-      .filter(([, p]) => tenSamFolder(p.folder, e.cwd) && p.zrobione < p.wszystkie)
-      .filter(([, p]) => teraz - p.aktualizacja < SWIEZY_DNI * 24 * 3_600_000)
+    let id: string | undefined
+    try {
+      id = await $.session.id()
+    } catch {
+      id = undefined
+    }
+    const swoj = Object.entries(m)
+      .filter(([, p]) => id !== undefined && p.sesja === id)
       .sort(([, a], [, b]) => b.aktualizacja - a.aktualizacja)
       .map(([k]) => k)
     const juz = await read($, klucze)
-    await update($, klucze, () => [...juz, ...zFolderu.filter(k => !juz.includes(k))].slice(0, W_PASKU))
+    await update($, klucze, () => [...juz, ...swoj.filter(k => !juz.includes(k))].slice(0, W_PASKU))
     await odswiez($, m)
     await odswiezUzycie($)
     // Odczyt innej sesji tego konta pojawia się tu bez czekania na własną turę.
@@ -258,7 +257,8 @@ export const register: Register = on => {
     const k = klucz(meldunek.projekt, meldunek.etap)
     const teraz = await $.clock.now()
     const folder = await $.session.cwd()
-    const m = await zmien($, stary => ({ ...stary, [k]: dopisz(stary[k], meldunek, teraz, folder) }))
+    const sesja = await $.session.id()
+    const m = await zmien($, stary => ({ ...stary, [k]: dopisz(stary[k], meldunek, teraz, folder, sesja) }))
     await update($, klucze, lista => naGore(lista, k))
     await update($, ukryty, () => false)
     const lista = await odswiez($, m)
