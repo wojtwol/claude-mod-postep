@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { czas, klucz, kontekstProcent, liczba, mierniki, opis, podsumuj, tempo } from './liczenie'
+import { czas, klucz, kontekstProcent, liczba, mierniki, opis, pierscien, podsumuj, tempo, znakKolka } from './liczenie'
 import type { Projekt } from './liczenie'
 
 const NARZEDZIE = 'mcp__postep__melduj'
@@ -170,12 +170,18 @@ test('nowa sesja w tym samym folderze pokazuje niedokończony projekt', async ($
   expect(JSON.stringify(lista)).toContain('opinia – najem · analiza: 25%')
 })
 
-test('dolny wiersz: kontekst, limit 5 h i limit 7 dni, także bez projektów', async ($, on) => {
-  mock.clock(on, { now: Date.parse('2026-12-10T12:00:00Z') })
-  mock.store(on)
+const POCZATEK = (on: Parameters<typeof mock.env>[0]) => {
   on('command.register', () => ({ value: { command: 'postep' } }))
   on('tool.register', () => ({ value: { tool: NARZEDZIE } }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  mock.env(on, {})
+}
+
+test('dolny wiersz: kółka kontekstu, limitu 5 h i limitu 7 dni, także bez projektów', async ($, on) => {
+  mock.clock(on, { now: Date.parse('2026-12-10T12:00:00Z') })
+  mock.store(on)
+  POCZATEK(on)
   on('session.usage', () => ({
     value: {
       startedAt: 0,
@@ -187,23 +193,63 @@ test('dolny wiersz: kontekst, limit 5 h i limit 7 dni, także bez projektów', a
 
   await $.session.start({ cwd: 'C:/x', surface: 'desktop', isInteractive: true })
 
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...PASEK, surface })
-    expect((await ui.find({ type: 'Text', text: /^kontekst$/ }))?.text).toBe('kontekst')
-    expect((await ui.find({ type: 'Text', text: /^46%$/ }))?.text).toBe('46%')
-    expect((await ui.find({ type: 'Text', text: /^limit 5 h$/ }))?.text).toBe('limit 5 h')
-    expect((await ui.find({ type: 'Text', text: /^brak odczytu$/ }))?.text).toBe('brak odczytu')
-    expect((await ui.find({ type: 'Text', text: /^44%$/ }))?.text).toBe('44%')
-    expect((await ui.find({ type: 'Text', text: /^reset za 3 dni$/ }))?.text).toBe('reset za 3 dni')
-    await ui.unmount()
-  }
+  const ui = await $.ui.mount({ ...PASEK, surface: 'desktop' })
+  const kolka = await ui.findAll({ type: 'Svg' })
+  expect(kolka.map(k => k.props.alt)).toEqual(['kontekst: 46%', 'limit 5 h: brak odczytu', 'limit 7 dni: 44%'])
+  expect(String(kolka[0]?.props.source)).toContain('stroke-dasharray')
+  expect((await ui.find({ type: 'Text', text: /^44%$/ }))?.text).toBe('44%')
+  expect((await ui.find({ type: 'Text', text: /reset za 3 dni/ }))?.text).toBe('· reset za 3 dni')
+  await ui.unmount()
+
+  // Terminal nie rysuje SVG: kółko to znak.
+  const term = await $.ui.mount({ ...PASEK, surface: 'terminal' })
+  expect(await term.find({ type: 'Svg' })).toBe(undefined)
+  expect((await term.find({ type: 'Text', text: /^◑$/ }))?.text).toBe('◑')
+  await term.unmount()
 })
 
-test('kolejność mierników i kontekst wobec progu kompaktowania', () => {
-  const m = mierniki(95, [
-    { kind: 'five_hour', percentUsed: 91 },
-    { kind: 'seven_day', percentUsed: 12 },
-  ])
-  expect(m.map(x => `${x.etykieta}:${x.procent}`)).toEqual(['kontekst:95', 'limit 5 h:91', 'limit 7 dni:12'])
+test('pasek pokazuje najświeższy odczyt limitów z dowolnej sesji konta, a stary go nie przykrywa', async ($, on) => {
+  const zegar = mock.clock(on, { now: Date.parse('2026-12-10T12:00:00Z') })
+  // Inna sesja tego konta zapisała 2 h temu: 50% limitu 7 dni.
+  mock.store(on, {
+    'limity:domyslne': { t: Date.parse('2026-12-10T10:00:00Z'), limity: [{ kind: 'seven_day', percentUsed: 50 }] },
+  })
+  POCZATEK(on)
+  // Ta sesja pamięta starszy odczyt (27%) sprzed przerwy.
+  let limity = [{ kind: 'seven_day', percentUsed: 27 }]
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1_000_000 }, rateLimits: limity } }))
+
+  await $.session.start({ cwd: 'C:/x', surface: 'desktop', isInteractive: true })
+  let ui = await $.ui.mount({ ...PASEK, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^50%$/ }))?.text).toBe('50%')
+  expect(await ui.find({ type: 'Text', text: /^27%$/ })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: /odczyt limitów/ }))?.text).toBe('odczyt limitów 2 h temu')
+  await ui.unmount()
+
+  // Nowa odpowiedź API w tej sesji: 61%. Silnik zgłasza zmianę limitów.
+  await zegar.advance(60_000)
+  limity = [{ kind: 'seven_day', percentUsed: 61 }]
+  await $.session.measure({ context: { window: 1_000_000 }, rateLimits: limity, changed: ['rateLimits'] })
+  ui = await $.ui.mount({ ...PASEK, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^61%$/ }))?.text).toBe('61%')
+  expect(await ui.find({ type: 'Text', text: /odczyt limitów/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('kolejność mierników, okno odnowione po odczycie i kontekst wobec progu kompaktowania', () => {
+  const teraz = Date.parse('2026-12-10T12:00:00Z')
+  const m = mierniki(
+    95,
+    [
+      { kind: 'five_hour', percentUsed: 91, resetsAt: '2026-12-10T11:00:00Z' },
+      { kind: 'seven_day', percentUsed: 12 },
+    ],
+    teraz,
+  )
+  // Okno 5 h odnowiło się o 11:00, po odczycie: jego 91% już nie obowiązuje.
+  expect(m.map(x => `${x.etykieta}:${x.procent ?? '-'}`)).toEqual(['kontekst:95', 'limit 5 h:-', 'limit 7 dni:12'])
   expect(kontekstProcent({ tokens: 400, window: 1000, percent: 40, breakdown: { rawMaxTokens: 800 } })).toBe(50)
+  expect(znakKolka(0)).toBe('○')
+  expect(znakKolka(95)).toBe('●')
+  expect(pierscien(undefined)).not.toContain('stroke-dasharray')
 })

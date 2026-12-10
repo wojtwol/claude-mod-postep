@@ -29,7 +29,8 @@ Wymaga Claude Code z modami (2.1.287 lub nowszy).
 - Szacunek: przyrosty między meldunkami przez czas między nimi. Odstęp dłuższy niż 90 min to przerwa – liczy się jako 90 min, gdy coś w nim przybyło, a jako zero, gdy nic. Szacunek pojawia się, gdy przybyło coś w co najmniej minucie pracy. Procent zaokrąglany w dół: 100% dopiero przy „zrobione = wszystkie”.
 - Każdy etap ma osobne tempo. Pamięć moda trzyma do 100 projektów i 60 ostatnich meldunków każdego.
 - Nowa sesja w folderze projektu pokazuje od razu jego niedokończone etapy meldowane w ostatnich 14 dniach.
-- Dolny wiersz paska, także bez projektów: zapełnienie kontekstu (jak `/context`), limit 5 h i limit 7 dni planu z czasem do odnowienia. Odczyt z ostatniej odpowiedzi API, odświeżany po każdej turze; limit bez odczytu pokazuje „brak odczytu”. Od 70% wskaźnik żółknie, od 90% czerwienieje.
+- Dolny wiersz paska, także bez projektów: kółka z zapełnieniem kontekstu tej sesji (jak `/context`), limitem 5 h i limitem 7 dni planu, z czasem do odnowienia. W terminalu kółko to znak ○ ◔ ◑ ◕ ●. Od 70% wskaźnik żółknie, od 90% czerwienieje; limit bez odczytu pokazuje „brak odczytu”.
+- Limity planu: sesja zna je tylko z odpowiedzi na własne zapytania, więc każda sesja zapisuje swój świeży odczyt we wspólnej pamięci moda (osobno dla każdego konta, po `CLAUDE_CODE_ACCOUNT_UUID`; gdzie tej zmiennej nie ma, pod jednym wspólnym kluczem), a pasek pokazuje najświeższy odczyt z dowolnej sesji tego konta, sprawdzając go co minutę. Odczyt starszy niż 15 min ma dopisek z wiekiem; limit, którego okno odnowiło się po odczycie, pokazuje „brak odczytu”.
 
 ## Polecenia
 

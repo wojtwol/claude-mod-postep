@@ -27,8 +27,15 @@ export type Miernik = {
   reset?: number
 }
 
-/** Dolny wiersz paska: zapełnienie kontekstu i limity planu z ostatniej odpowiedzi API. */
-export type Uzycie = { mierniki: Miernik[] }
+/**
+ * Dolny wiersz paska: zapełnienie kontekstu tej sesji i limity planu z najświeższego
+ * odczytu dowolnej sesji tego konta.
+ */
+export type Uzycie = {
+  mierniki: Miernik[]
+  /** Kiedy przyszedł pokazany odczyt limitów, w milisekundach; brak, gdy nieznane. */
+  odczytT?: number
+}
 
 declare module 'claude-code' {
   interface PluginState {

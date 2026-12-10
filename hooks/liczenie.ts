@@ -207,26 +207,71 @@ export function kontekstProcent(c: {
   return c.percent === undefined ? undefined : Math.round(c.percent)
 }
 
+/** Limit planu tak, jak podaje go API (`$.session.usage().rateLimits`). */
+export type Limit = { kind: string; percentUsed: number; resetsAt?: string }
+
+/** Odczyt limitów wspólny dla sesji jednego konta: kiedy przyszedł i co mówił. */
+export type OdczytLimitow = { t: number; limity: Limit[] }
+
+/** Odczyt z magazynu, sprawdzony; brak, gdy nie ma albo ma zły kształt. */
+export function czytajOdczyt(v: unknown): OdczytLimitow | undefined {
+  if (typeof v !== 'object' || v === null) return undefined
+  const { t, limity } = v as { t?: unknown; limity?: unknown }
+  if (typeof t !== 'number' || !Array.isArray(limity)) return undefined
+  const dobre = limity.filter(
+    (l): l is Limit => typeof l === 'object' && l !== null && typeof l.kind === 'string' && typeof l.percentUsed === 'number',
+  )
+
+  return { t, limity: dobre }
+}
+
 /**
  * Mierniki dolnego wiersza w stałej kolejności: kontekst, limit 5 h, limit 7 dni (te dwa
- * zawsze, z odczytem albo bez), potem inne limity, które podało API.
+ * zawsze, z odczytem albo bez), potem inne limity, które podało API. Limit, którego okno
+ * odnowiło się po odczycie, nie ma już procentu: odczyt dotyczy poprzedniego okna.
  */
-export function mierniki(
-  kontekst: number | undefined,
-  limity: readonly { kind: string; percentUsed: number; resetsAt?: string }[],
-): Miernik[] {
-  const z = limity.map(l => {
+export function mierniki(kontekst: number | undefined, limity: readonly Limit[], teraz: number): Miernik[] {
+  const z = limity.map((l): Miernik => {
     const reset = l.resetsAt === undefined ? NaN : Date.parse(l.resetsAt)
+    const etykieta = etykietaLimitu(l.kind)
+    if (!Number.isNaN(reset) && reset <= teraz) return { etykieta }
 
-    return {
-      etykieta: etykietaLimitu(l.kind),
-      procent: Math.round(l.percentUsed),
-      ...(Number.isNaN(reset) ? {} : { reset }),
-    }
+    return { etykieta, procent: Math.round(l.percentUsed), ...(Number.isNaN(reset) ? {} : { reset }) }
   })
   const stale = ['limit 5 h', 'limit 7 dni'].map(e => z.find(m => m.etykieta === e) ?? { etykieta: e })
 
-  return [{ etykieta: 'kontekst', ...(kontekst === undefined ? {} : { procent: kontekst }) }, ...stale, ...z.filter(m => !['limit 5 h', 'limit 7 dni'].includes(m.etykieta))]
+  return [
+    { etykieta: 'kontekst', ...(kontekst === undefined ? {} : { procent: kontekst }) },
+    ...stale,
+    ...z.filter(m => !['limit 5 h', 'limit 7 dni'].includes(m.etykieta)),
+  ]
+}
+
+/** Kolor łuku: do 69% niebieski, 70–89% bursztynowy, od 90% czerwony. */
+export const kolorProcentu = (procent: number): string => (procent >= 90 ? '#f7768e' : procent >= 70 ? '#e0af68' : '#7aa2f7')
+
+/** Kółko jak w liczniku: szary tor i łuk zapełnienia od góry, zgodnie z ruchem wskazówek. */
+export function pierscien(procent: number | undefined): string {
+  const r = 8
+  const obwod = 2 * Math.PI * r
+  const tor = `<circle cx="11" cy="11" r="${r}" fill="none" stroke="#8a8f98" stroke-opacity="0.35" stroke-width="3"/>`
+  const dlugosc = procent === undefined ? 0 : (Math.min(100, Math.max(0, procent)) / 100) * obwod
+  const luk =
+    dlugosc <= 0
+      ? ''
+      : `<circle cx="11" cy="11" r="${r}" fill="none" stroke="${kolorProcentu(procent ?? 0)}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${dlugosc.toFixed(2)} ${obwod.toFixed(2)}" transform="rotate(-90 11 11)"/>`
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">${tor}${luk}</svg>`
+}
+
+/** Kółko w terminalu, który nie rysuje SVG: ○ ◔ ◑ ◕ ●. */
+export function znakKolka(procent: number | undefined): string {
+  if (procent === undefined || procent < 13) return '○'
+  if (procent < 38) return '◔'
+  if (procent < 63) return '◑'
+  if (procent < 88) return '◕'
+
+  return '●'
 }
 
 /** „reset za 25 min”, „reset za 3 h”, „reset za 4 dni”. */

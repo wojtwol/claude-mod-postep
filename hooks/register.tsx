@@ -2,8 +2,24 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Miernik, Wiersz } from '../types'
-import { czysc, dopisz, doResetu, klucz, kontekstProcent, mierniki, opis, podsumuj, przytnij, sprawdz, wiek } from './liczenie'
-import type { Projekt } from './liczenie'
+import {
+  czysc,
+  czytajOdczyt,
+  dopisz,
+  doResetu,
+  klucz,
+  kolorProcentu,
+  kontekstProcent,
+  mierniki,
+  opis,
+  pierscien,
+  podsumuj,
+  przytnij,
+  sprawdz,
+  wiek,
+  znakKolka,
+} from './liczenie'
+import type { Limit, OdczytLimitow, Projekt } from './liczenie'
 
 const NARZEDZIE = 'mcp__postep__melduj'
 const MAGAZYN = 'projekty'
@@ -15,7 +31,17 @@ const SWIEZY_DNI = 14
 const klucze = atom({ plugin: 'postep', key: 'klucze' } as const, [], { shape: 'klucze-1' })
 const wiersze = atom({ plugin: 'postep', key: 'wiersze' } as const, [], { shape: 'wiersze-1' })
 const ukryty = atom({ plugin: 'postep', key: 'ukryty' } as const, false)
-const uzycie = atom({ plugin: 'postep', key: 'uzycie' } as const, { mierniki: [] }, { shape: 'uzycie-1' })
+const uzycie = atom({ plugin: 'postep', key: 'uzycie' } as const, { mierniki: [] }, { shape: 'uzycie-2' })
+/** Odczyt limitów starszy niż to pasek oznacza dopiskiem z jego wiekiem. */
+const STARY_ODCZYT_MS = 15 * 60 * 1000
+/** Co tyle pasek sprawdza, czy inna sesja tego konta nie ma świeższego odczytu. */
+const ODSWIEZ_MS = 60 * 1000
+
+// Własne zmienne modułu: przeładowanie zaczyna je od nowa.
+/** Limity, które ta sesja widziała ostatnio (JSON); brak przed pierwszym odczytem. */
+let znaneLimity: string | undefined
+/** Zegar odświeżania dolnego wiersza. */
+let zegar: { cancel: () => void } | undefined
 
 const OPIS_NARZEDZIA = [
   'Melduje postęp projektu przekładowego (tłumaczeniowego) albo prawnego. Pasek nad polem wpisywania pokazuje wtedy',
@@ -60,16 +86,59 @@ async function odswiez($: EngineInterface, m?: Magazyn): Promise<Wiersz[]> {
   return lista
 }
 
-/** Czyta kontekst i limity planu (jak /context i pasek stanu) i zapisuje je dla dolnego wiersza. */
-async function odswiezUzycie($: EngineInterface): Promise<void> {
+/** Klucz odczytu limitów w magazynie: osobno dla każdego konta. */
+async function kluczKonta($: EngineInterface): Promise<string> {
+  const id = (await $.env.get('CLAUDE_CODE_ACCOUNT_UUID'))?.trim()
+
+  return `limity:${id === undefined || id === '' ? 'domyslne' : id}`
+}
+
+/** Zapisuje odczyt, jeśli jest nowszy od zapisanego; zwraca najświeższy. */
+async function zapiszOdczyt($: EngineInterface, k: string, nowy: OdczytLimitow): Promise<OdczytLimitow> {
+  for (let proba = 0; proba < 5; proba += 1) {
+    const stan = await $.store.get(k, { isVersioned: true })
+    const stary = czytajOdczyt(stan.value)
+    if (stary !== undefined && stary.t >= nowy.t) return stary
+    const { isSet } = await $.store.set(k, nowy, { ifVersion: stan.version })
+    if (isSet) return nowy
+  }
+
+  return nowy
+}
+
+/**
+ * Kontekst tej sesji i limity planu: najświeższy odczyt z dowolnej sesji tego konta.
+ * Sesja zna limity tylko z odpowiedzi na własne zapytania, więc odczyt trafia do
+ * wspólnej pamięci, gdy jest świeży: po turze, gdy silnik zgłosił nowe limity, albo
+ * gdy sesja zobaczyła inne liczby niż poprzednio. Odczyt sprzed przerwy (pierwszy
+ * po starcie albo przeładowaniu) nie jest zapisywany, by nie przykrył świeższego.
+ */
+async function odswiezUzycie($: EngineInterface, opcje: { swiezy?: boolean; limity?: readonly Limit[] } = {}): Promise<void> {
   try {
-    const u = await $.session.usage({ breakdown: 'summary' })
-    const nowe = mierniki(kontekstProcent(u.context), u.rateLimits)
-    if (JSON.stringify(nowe) !== JSON.stringify((await read($, uzycie)).mierniki)) {
-      await update($, uzycie, () => ({ mierniki: nowe }))
+    const teraz = await $.clock.now()
+    let u: Awaited<ReturnType<EngineInterface['session']['usage']>> | undefined
+    try {
+      u = await $.session.usage({ breakdown: 'summary' })
+    } catch {
+      u = undefined
     }
+    const sesja = [...(opcje.limity ?? u?.rateLimits ?? [])]
+    const json = JSON.stringify(sesja)
+    const zmiana = znaneLimity !== undefined && json !== znaneLimity
+    znaneLimity = json
+
+    const k = await kluczKonta($)
+    let wspolny = czytajOdczyt(await $.store.get(k))
+    if (sesja.length > 0 && (opcje.swiezy === true || zmiana)) {
+      wspolny = await zapiszOdczyt($, k, { t: teraz, limity: sesja })
+    }
+    const limity = wspolny?.limity ?? sesja
+    const poprzednie = await read($, uzycie)
+    const kontekst = u !== undefined ? kontekstProcent(u.context) : poprzednie.mierniki.find(m => m.etykieta === 'kontekst')?.procent
+    const nowe = { mierniki: mierniki(kontekst, limity, teraz), ...(wspolny !== undefined ? { odczytT: wspolny.t } : {}) }
+    if (JSON.stringify(nowe) !== JSON.stringify(poprzednie)) await update($, uzycie, () => nowe)
   } catch {
-    // Sesja jeszcze nie związana albo brak odczytu: wiersz zostaje, jaki był.
+    // Brak odczytu albo magazyn zajęty: wiersz zostaje, jaki był.
   }
 }
 
@@ -138,6 +207,9 @@ export const register: Register = on => {
     await update($, klucze, () => [...juz, ...zFolderu.filter(k => !juz.includes(k))].slice(0, W_PASKU))
     await odswiez($, m)
     await odswiezUzycie($)
+    // Odczyt innej sesji tego konta pojawia się tu bez czekania na własną turę.
+    zegar?.cancel()
+    zegar = $.clock.every(ODSWIEZ_MS, () => void odswiezUzycie($))
 
     return next(e)
   })
@@ -145,14 +217,14 @@ export const register: Register = on => {
   // Koniec tury i ruch limitu planu to chwile, gdy liczby dolnego wiersza się zmieniają.
   on('turn.complete', async ($, e, next) => {
     const wynik = await next(e)
-    if (e.agentId === undefined) await odswiezUzycie($)
+    if (e.agentId === undefined) await odswiezUzycie($, { swiezy: true })
 
     return wynik
   })
 
   on('session.measure', async ($, e, next) => {
     const wynik = await next(e)
-    await odswiezUzycie($)
+    await odswiezUzycie($, { swiezy: e.changed.includes('rateLimits'), limity: e.rateLimits })
 
     return wynik
   })
@@ -238,10 +310,14 @@ export const register: Register = on => {
     if (e.props.hasSurvey) return next(e)
     if (await read($, ukryty)) return next(e)
     const lista = await read($, wiersze)
-    const dolny = (await read($, uzycie)).mierniki
+    const stanUzycia = await read($, uzycie)
+    const dolny = stanUzycia.mierniki
     if (lista.length === 0 && dolny.length === 0) return next(e)
 
-    const { Box, Text } = $.ui.resolve(e)
+    const tabela = $.ui.resolve(e)
+    const { Box, Text } = tabela
+    // Terminal nie rysuje SVG: tam kółko to znak ○ ◔ ◑ ◕ ●.
+    const Svg = e.surface !== 'terminal' && 'Svg' in tabela ? tabela.Svg : undefined
     // Projekt zajmuje trzy wiersze (nazwa z procentem, wykres, szczegóły) i wiersz odstępu;
     // dolny wiersz z kontekstem i limitami – jeden i odstęp.
     const naDolny = dolny.length > 0 ? 2 : 0
@@ -252,24 +328,25 @@ export const register: Register = on => {
     const kolor = (procent: number) => (procent >= 90 ? 'error' : procent >= 70 ? 'warning' : 'suggestion')
     const wskaznik = (m: Miernik) => (
       <Box key={`uzycie-${m.etykieta}`} flexDirection="row" columnGap={1} alignItems="center">
-        <Text dimColor size="footnote">{m.etykieta}</Text>
-        {m.procent === undefined ? (
-          <Text dimColor size="footnote">brak odczytu</Text>
+        {Svg !== undefined ? (
+          <Svg source={pierscien(m.procent)} alt={`${m.etykieta}: ${m.procent === undefined ? 'brak odczytu' : `${m.procent}%`}`} width={22} height={22} />
         ) : (
-          <Box flexDirection="row" columnGap={1} alignItems="center">
-            <Box width={8} height={gruby} backgroundColor="userMessageBackground">
-              <Box width={`${Math.min(100, m.procent)}%`} height={gruby} backgroundColor={kolor(m.procent)} />
-            </Box>
-            <Text weight="semibold" size="footnote" tabular {...(m.procent >= 70 ? { color: kolor(m.procent) } : {})}>
-              {`${m.procent}%`}
-            </Text>
-            {m.reset !== undefined && m.reset > teraz && (
-              <Text dimColor size="footnote">{doResetu(m.reset - teraz)}</Text>
-            )}
-          </Box>
+          <Text {...(m.procent === undefined ? { dimColor: true } : { color: kolor(m.procent) })}>{znakKolka(m.procent)}</Text>
+        )}
+        {m.procent === undefined ? (
+          <Text dimColor>brak odczytu</Text>
+        ) : (
+          <Text weight="semibold" tabular {...(m.procent >= 70 ? { color: kolorProcentu(m.procent) } : {})}>
+            {`${m.procent}%`}
+          </Text>
+        )}
+        <Text dimColor>{m.etykieta}</Text>
+        {m.reset !== undefined && m.reset > teraz && (
+          <Text dimColor size="footnote">{`· ${doResetu(m.reset - teraz)}`}</Text>
         )}
       </Box>
     )
+    const staryOdczyt = stanUzycia.odczytT !== undefined && teraz - stanUzycia.odczytT > STARY_ODCZYT_MS
 
     return (
       <Box flexDirection="column" width="100%" rowGap={1} paddingX={e.surface === 'terminal' ? 0 : 1}>
@@ -297,8 +374,11 @@ export const register: Register = on => {
           )
         })}
         {dolny.length > 0 && (
-          <Box key="postep-uzycie" flexDirection="row" flexWrap="wrap" columnGap={3} rowGap={0.25}>
+          <Box key="postep-uzycie" flexDirection="row" flexWrap="wrap" justifyContent="space-around" alignItems="center" columnGap={3} rowGap={0.25}>
             {dolny.map(wskaznik)}
+            {staryOdczyt && stanUzycia.odczytT !== undefined && (
+              <Text dimColor size="footnote">{`odczyt limitów ${wiek(teraz - stanUzycia.odczytT)}`}</Text>
+            )}
           </Box>
         )}
       </Box>
