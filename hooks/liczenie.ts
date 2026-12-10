@@ -229,9 +229,10 @@ export function czytajOdczyt(v: unknown): OdczytLimitow | undefined {
 }
 
 /**
- * Mierniki dolnego wiersza w stałej kolejności: kontekst, limit 5 h, limit 7 dni (te dwa
- * zawsze, z odczytem albo bez), potem inne limity, które podało API. Limit, którego okno
- * odnowiło się po odczycie, nie ma już procentu: odczyt dotyczy poprzedniego okna.
+ * Mierniki dolnego wiersza: kontekst zawsze, potem limity, które podało API dla tego
+ * profilu, w kolejności limit 5 h, limit 7 dni, inne. Profil bez okna 5 h nie ma jego
+ * kółka. Limit, którego okno odnowiło się po odczycie, nie ma już procentu: odczyt
+ * dotyczy poprzedniego okna.
  */
 export function mierniki(kontekst: number | undefined, limity: readonly Limit[], teraz: number): Miernik[] {
   const z = limity.map((l): Miernik => {
@@ -241,12 +242,13 @@ export function mierniki(kontekst: number | undefined, limity: readonly Limit[],
 
     return { etykieta, procent: Math.round(l.percentUsed), ...(Number.isNaN(reset) ? {} : { reset }) }
   })
-  const stale = ['limit 5 h', 'limit 7 dni'].map(e => z.find(m => m.etykieta === e) ?? { etykieta: e })
+  const PIERWSZE = ['limit 5 h', 'limit 7 dni']
+  const stale = PIERWSZE.flatMap(e => z.filter(m => m.etykieta === e).slice(0, 1))
 
   return [
     { etykieta: 'kontekst', ...(kontekst === undefined ? {} : { procent: kontekst }) },
     ...stale,
-    ...z.filter(m => !['limit 5 h', 'limit 7 dni'].includes(m.etykieta)),
+    ...z.filter(m => !PIERWSZE.includes(m.etykieta)),
   ]
 }
 

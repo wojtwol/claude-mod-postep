@@ -209,7 +209,8 @@ test('dolny wiersz: kółka kontekstu, limitu 5 h i limitu 7 dni, także bez pro
 
   const ui = await $.ui.mount({ ...PASEK, surface: 'desktop' })
   const kolka = await ui.findAll({ type: 'Svg' })
-  expect(kolka.map(k => k.props.alt)).toEqual(['kontekst: 46%', 'limit 5 h: brak odczytu', 'limit 7 dni: 44%'])
+  // Profil bez okna 5 h nie ma jego kółka.
+  expect(kolka.map(k => k.props.alt)).toEqual(['kontekst: 46%', 'limit 7 dni: 44%'])
   expect(String(kolka[0]?.props.source)).toContain('stroke-dasharray')
   expect((await ui.find({ type: 'Text', text: /^44%$/ }))?.text).toBe('44%')
   expect((await ui.find({ type: 'Text', text: /reset za 3 dni/ }))?.text).toBe('· reset za 3 dni')
@@ -240,7 +241,6 @@ test('pasek zamontowany przed startem sesji rysuje kółka i plik, gdy dane przy
   await $.session.start({ cwd: 'C:/x', surface: 'desktop', isInteractive: true })
   expect((await ui.findAll({ type: 'Svg' })).map(k => k.props.alt)).toEqual([
     'kontekst: 46%',
-    'limit 5 h: brak odczytu',
     'limit 7 dni: 44%',
   ])
 
@@ -319,6 +319,10 @@ test('kolejność mierników, okno odnowione po odczycie i kontekst wobec progu 
   )
   // Okno 5 h odnowiło się o 11:00, po odczycie: jego 91% już nie obowiązuje.
   expect(m.map(x => `${x.etykieta}:${x.procent ?? '-'}`)).toEqual(['kontekst:95', 'limit 5 h:-', 'limit 7 dni:12'])
+  // Kolejność stała, choć API podało limity odwrotnie; profil bez okien planu ma samo kółko kontekstu.
+  const odwrotnie = mierniki(10, [{ kind: 'seven_day', percentUsed: 30 }, { kind: 'five_hour', percentUsed: 5 }], teraz)
+  expect(odwrotnie.map(x => x.etykieta)).toEqual(['kontekst', 'limit 5 h', 'limit 7 dni'])
+  expect(mierniki(undefined, [], teraz)).toEqual([{ etykieta: 'kontekst' }])
   expect(kontekstProcent({ tokens: 400, window: 1000, percent: 40, breakdown: { rawMaxTokens: 800 } })).toBe(50)
   expect(znakKolka(0)).toBe('○')
   expect(znakKolka(95)).toBe('●')
