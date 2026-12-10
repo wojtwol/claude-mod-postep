@@ -253,3 +253,18 @@ test('kolejność mierników, okno odnowione po odczycie i kontekst wobec progu 
   expect(znakKolka(95)).toBe('●')
   expect(pierscien(undefined)).not.toContain('stroke-dasharray')
 })
+
+test('reguła meldowania trafia do promptu systemowego tylko z narzędziem melduj i nie w -p', async ($, on) => {
+  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'Jesteś Claude.', scope: 'shared' as const }] }))
+  const wejscie = { model: 'm', promptModel: 'm', surfaces: ['desktop' as const], outputStyle: null }
+
+  const z = await $.prompt.compose({ ...wejscie, tools: ['Read', NARZEDZIE], traits: [] })
+  expect(z.sections.map(x => x.id)).toEqual(['intro', 'postep:regula'])
+  expect(z.sections[1]?.text).toContain('podagent nie melduje')
+
+  const bez = await $.prompt.compose({ ...wejscie, tools: ['Read'], traits: [] })
+  expect(bez.sections.map(x => x.id)).toEqual(['intro'])
+
+  const druk = await $.prompt.compose({ ...wejscie, tools: ['Read', NARZEDZIE], traits: ['print'] })
+  expect(druk.sections.map(x => x.id)).toEqual(['intro'])
+})

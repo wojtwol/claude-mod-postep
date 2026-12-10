@@ -4,27 +4,33 @@ Mod Claude Code: postęp projektów przekładowych i prawnych w procentach, z sz
 
 ## Instalacja
 
-W sesji Claude Code w terminalu:
+Najprościej: napisz swojemu Claude Code (aplikacja desktopowa, karta Code, albo terminal):
 
 ```
-/plugin install postep --marketplace wojtwol/claude-mod-postep
+Zainstaluj mi mod z https://github.com/wojtwol/claude-mod-postep
 ```
 
-Na pytanie o dodanie katalogu (`Add marketplace?`) odpowiedz `y`, potem wybierz zakres `user` (Enter). Mod działa od razu w tej sesji i w każdej następnej.
+Nic więcej nie trzeba: mod sam przypomina Claude'owi o meldowaniu postępu, bez dopisywania czegokolwiek do `CLAUDE.md`.
 
-Z wiersza poleceń (PowerShell, bash):
+### Dla Claude'a, który instaluje ten mod
 
-```
-claude plugin install postep --marketplace wojtwol/claude-mod-postep
-```
+1. Sprawdź wersję Claude Code: potrzebna 2.1.287 lub nowsza (`claude --version`). Jeśli `claude` nie jest w PATH (częste na Windowsie), użyj pełnej ścieżki `%USERPROFILE%\.local\bin\claude.exe` (PowerShell: `& "$env:USERPROFILE\.local\bin\claude.exe"`).
+2. Zainstaluj dla wszystkich sesji, dwoma poleceniami (bez pytań interaktywnych):
+   ```
+   claude plugin marketplace add wojtwol/claude-mod-postep
+   claude plugin install postep@wojtwol-mody --scope user
+   ```
+3. Potwierdź poleceniem `claude plugin list`, że `postep@wojtwol-mody` jest włączony.
+4. Napisz osobie, że pasek pojawi się po pierwszym meldunku postępu w projekcie tłumaczeniowym (w nowych sesjach; w bieżącej może od razu), a `/postep` pokazuje listę projektów.
 
-W aplikacji desktopowej Claude (karta Code), gdzie `/plugin` nie działa: kliknij + obok pola wpisywania, potem Plugins, Add marketplace z `wojtwol/claude-mod-postep`, potem Add plugin. Mod zainstalowany z terminalu w zakresie `user` działa też w sesjach aplikacji desktopowej.
+Ręcznie, w sesji Claude Code w terminalu: `/plugin install postep --marketplace wojtwol/claude-mod-postep` (na pytanie `Add marketplace?` – `y`, zakres `user`). W aplikacji desktopowej: + obok pola wpisywania, Plugins, Add marketplace z `wojtwol/claude-mod-postep`, potem Add plugin.
 
-Wymaga Claude Code z modami (2.1.287 lub nowszy).
+Aktualizacja do nowszej wersji: `claude plugin marketplace update wojtwol-mody`, potem `claude plugin update postep@wojtwol-mody`.
 
 ## Jak działa
 
 - Claude melduje postęp narzędziem `melduj` (`mcp__postep__melduj`): projekt, etap (opcjonalnie), jednostka (segmenty, strony, pozycje, pytania…), liczby „zrobione” i „wszystkie”. Liczby zliczone, łącznie dla całego etapu; przy kilku agentach melduje koordynator.
+- Reguła meldowania jest w prompcie systemowym (sekcja `postep:regula`) każdej rozmowy, która ma narzędzie `melduj`; pomijana w przebiegach bez ekranu (`-p`) i z `--bare`. Podagent nie melduje – melduje sesja główna.
 - Pasek pokazuje nazwę, wykres, procent, liczby, tempo na godzinę i czas pracy do końca. Najwyżej 3 projekty naraz.
 - Szacunek: przyrosty między meldunkami przez czas między nimi. Odstęp dłuższy niż 90 min to przerwa – liczy się jako 90 min, gdy coś w nim przybyło, a jako zero, gdy nic. Szacunek pojawia się, gdy przybyło coś w co najmniej minucie pracy. Procent zaokrąglany w dół: 100% dopiero przy „zrobione = wszystkie”.
 - Każdy etap ma osobne tempo. Pamięć moda trzyma do 100 projektów i 60 ostatnich meldunków każdego.

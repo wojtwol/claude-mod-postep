@@ -53,6 +53,18 @@ const OPIS_NARZEDZIA = [
   'etap: np. przekład, weryfikacja, redakcja, analiza; każdy etap ma osobny pasek i osobne tempo.',
 ].join(' ')
 
+/**
+ * Reguła dla modelu w prompcie systemowym: dzięki niej meldowanie działa od instalacji,
+ * bez dopisywania czegokolwiek do CLAUDE.md. Trafia tylko tam, gdzie jest narzędzie melduj.
+ */
+export const REGULA = [
+  '# Postęp projektów (mod postep)',
+  'W każdym projekcie tłumaczeniowym meldujesz postęp narzędziem mcp__postep__melduj: na początku pracy nad pozycją',
+  'albo dokumentem i po każdej partii (segmenty, strony), łącznie dla etapu (przekład, weryfikacja, redakcja).',
+  'Liczby zliczone, nie szacowane; ten sam projekt zawsze pod tą samą nazwą. Przy kilku agentach melduje',
+  'koordynator (sesja główna); podagent nie melduje.',
+].join('\n')
+
 type Magazyn = Record<string, Projekt>
 
 const jestObiektem = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -227,6 +239,16 @@ export const register: Register = on => {
     await odswiezUzycie($, { swiezy: e.changed.includes('rateLimits'), limity: e.rateLimits })
 
     return wynik
+  })
+
+  // Reguła meldowania w prompcie systemowym rozmowy, która dostaje narzędzie melduj.
+  // Pomija przebiegi bez ekranu (-p, SDK) i prompt jednowierszowy (--bare): tam paska nie ma.
+  on('prompt.compose', async ($, e, next) => {
+    const wynik = await next(e)
+    const bezPaska = e.traits.includes('print') || e.traits.includes('bare')
+    if (bezPaska || !e.tools.includes(NARZEDZIE)) return wynik
+
+    return { sections: [...wynik.sections, { id: 'postep:regula', text: REGULA, scope: 'session' as const }] }
   })
 
   on('tool.run', { tool: NARZEDZIE }, async ($, e) => {
