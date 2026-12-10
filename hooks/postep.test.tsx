@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { czas, klucz, liczba, opis, podsumuj, tempo } from './liczenie'
+import { czas, klucz, kontekstProcent, liczba, mierniki, opis, podsumuj, tempo } from './liczenie'
 import type { Projekt } from './liczenie'
 
 const NARZEDZIE = 'mcp__postep__melduj'
@@ -168,4 +168,42 @@ test('nowa sesja w tym samym folderze pokazuje niedokończony projekt', async ($
 
   const lista = await $.command.run({ command: 'postep', args: '', ...Z_KLAWIATURY })
   expect(JSON.stringify(lista)).toContain('opinia – najem · analiza: 25%')
+})
+
+test('dolny wiersz: kontekst, limit 5 h i limit 7 dni, także bez projektów', async ($, on) => {
+  mock.clock(on, { now: Date.parse('2026-12-10T12:00:00Z') })
+  mock.store(on)
+  on('command.register', () => ({ value: { command: 'postep' } }))
+  on('tool.register', () => ({ value: { tool: NARZEDZIE } }) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => ({
+    value: {
+      startedAt: 0,
+      context: { tokens: 460_000, window: 1_000_000, percent: 46 },
+      // Bez okna 5 h: wskaźnik zostaje i mówi, że nie ma odczytu.
+      rateLimits: [{ kind: 'seven_day', percentUsed: 44.4, resetsAt: '2026-12-13T12:00:00Z' }],
+    },
+  }))
+
+  await $.session.start({ cwd: 'C:/x', surface: 'desktop', isInteractive: true })
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PASEK, surface })
+    expect((await ui.find({ type: 'Text', text: /^kontekst$/ }))?.text).toBe('kontekst')
+    expect((await ui.find({ type: 'Text', text: /^46%$/ }))?.text).toBe('46%')
+    expect((await ui.find({ type: 'Text', text: /^limit 5 h$/ }))?.text).toBe('limit 5 h')
+    expect((await ui.find({ type: 'Text', text: /^brak odczytu$/ }))?.text).toBe('brak odczytu')
+    expect((await ui.find({ type: 'Text', text: /^44%$/ }))?.text).toBe('44%')
+    expect((await ui.find({ type: 'Text', text: /^reset za 3 dni$/ }))?.text).toBe('reset za 3 dni')
+    await ui.unmount()
+  }
+})
+
+test('kolejność mierników i kontekst wobec progu kompaktowania', () => {
+  const m = mierniki(95, [
+    { kind: 'five_hour', percentUsed: 91 },
+    { kind: 'seven_day', percentUsed: 12 },
+  ])
+  expect(m.map(x => `${x.etykieta}:${x.procent}`)).toEqual(['kontekst:95', 'limit 5 h:91', 'limit 7 dni:12'])
+  expect(kontekstProcent({ tokens: 400, window: 1000, percent: 40, breakdown: { rawMaxTokens: 800 } })).toBe(50)
 })

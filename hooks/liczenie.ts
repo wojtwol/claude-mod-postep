@@ -1,6 +1,6 @@
 // Obliczenia moda „postep”: bez `$`, żeby dało się je sprawdzić osobno.
 
-import type { Wiersz } from '../types'
+import type { Miernik, Wiersz } from '../types'
 
 /** Jeden meldunek: ile jednostek było zrobionych w danej chwili. */
 export type Punkt = { t: number; z: number }
@@ -178,6 +178,65 @@ export function wiek(ms: number): string {
   if (h < 48) return `${h} h temu`
 
   return `${Math.floor(h / 24)} dni temu`
+}
+
+/** Etykieta okna limitu planu: `five_hour` → „limit 5 h”, `seven_day` → „limit 7 dni”. */
+export function etykietaLimitu(kind: string): string {
+  const k = kind.toLowerCase()
+  if (k.includes('five') || k.includes('5h') || k.includes('5_h')) return 'limit 5 h'
+  if (k.includes('seven') || k.includes('7d') || k.includes('week')) return 'limit 7 dni'
+
+  return `limit ${k.replace(/_/g, ' ')}`
+}
+
+/**
+ * Zapełnienie kontekstu w procentach, liczone jak /context: wobec okna, przy którym
+ * działa auto-kompaktowanie, gdy jest mniejsze od okna modelu.
+ */
+export function kontekstProcent(c: {
+  tokens?: number
+  window: number
+  percent?: number
+  breakdown?: { rawMaxTokens?: number }
+}): number | undefined {
+  const progKompaktowania = c.breakdown?.rawMaxTokens
+  if (c.tokens !== undefined && progKompaktowania !== undefined && progKompaktowania > 0 && progKompaktowania < c.window) {
+    return Math.min(100, Math.round((c.tokens / progKompaktowania) * 100))
+  }
+
+  return c.percent === undefined ? undefined : Math.round(c.percent)
+}
+
+/**
+ * Mierniki dolnego wiersza w stałej kolejności: kontekst, limit 5 h, limit 7 dni (te dwa
+ * zawsze, z odczytem albo bez), potem inne limity, które podało API.
+ */
+export function mierniki(
+  kontekst: number | undefined,
+  limity: readonly { kind: string; percentUsed: number; resetsAt?: string }[],
+): Miernik[] {
+  const z = limity.map(l => {
+    const reset = l.resetsAt === undefined ? NaN : Date.parse(l.resetsAt)
+
+    return {
+      etykieta: etykietaLimitu(l.kind),
+      procent: Math.round(l.percentUsed),
+      ...(Number.isNaN(reset) ? {} : { reset }),
+    }
+  })
+  const stale = ['limit 5 h', 'limit 7 dni'].map(e => z.find(m => m.etykieta === e) ?? { etykieta: e })
+
+  return [{ etykieta: 'kontekst', ...(kontekst === undefined ? {} : { procent: kontekst }) }, ...stale, ...z.filter(m => !['limit 5 h', 'limit 7 dni'].includes(m.etykieta))]
+}
+
+/** „reset za 25 min”, „reset za 3 h”, „reset za 4 dni”. */
+export function doResetu(ms: number): string {
+  const min = Math.max(1, Math.ceil(ms / 60_000))
+  if (min < 60) return `reset za ${min} min`
+  const h = Math.round(min / 60)
+  if (h < 48) return `reset za ${h} h`
+
+  return `reset za ${Math.round(h / 24)} dni`
 }
 
 /** Przycina magazyn do MAX_PROJEKTOW, zostawiając najświeższe. */

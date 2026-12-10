@@ -29,6 +29,7 @@ Wymaga Claude Code z modami (2.1.287 lub nowszy).
 - Szacunek: przyrosty między meldunkami przez czas między nimi. Odstęp dłuższy niż 90 min to przerwa – liczy się jako 90 min, gdy coś w nim przybyło, a jako zero, gdy nic. Szacunek pojawia się, gdy przybyło coś w co najmniej minucie pracy. Procent zaokrąglany w dół: 100% dopiero przy „zrobione = wszystkie”.
 - Każdy etap ma osobne tempo. Pamięć moda trzyma do 100 projektów i 60 ostatnich meldunków każdego.
 - Nowa sesja w folderze projektu pokazuje od razu jego niedokończone etapy meldowane w ostatnich 14 dniach.
+- Dolny wiersz paska, także bez projektów: zapełnienie kontekstu (jak `/context`), limit 5 h i limit 7 dni planu z czasem do odnowienia. Odczyt z ostatniej odpowiedzi API, odświeżany po każdej turze; limit bez odczytu pokazuje „brak odczytu”. Od 70% wskaźnik żółknie, od 90% czerwienieje.
 
 ## Polecenia
 

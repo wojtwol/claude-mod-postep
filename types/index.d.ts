@@ -17,9 +17,24 @@ export type Wiersz = {
   aktualizacja: number
 }
 
+/** Jeden miernik dolnego wiersza: kontekst albo limit planu. */
+export type Miernik = {
+  /** „kontekst”, „limit 5 h”, „limit 7 dni”. */
+  etykieta: string
+  /** 0–100, zaokrąglone; brak, gdy API nie podało odczytu. */
+  procent?: number
+  /** Kiedy limit się odnowi, w milisekundach; brak dla kontekstu. */
+  reset?: number
+}
+
+/** Dolny wiersz paska: zapełnienie kontekstu i limity planu z ostatniej odpowiedzi API. */
+export type Uzycie = { mierniki: Miernik[] }
+
 declare module 'claude-code' {
   interface PluginState {
     postep: {
+      /** Kontekst i limity planu tej sesji. */
+      uzycie: Shaped<Uzycie>
       /** Klucze projektów, które pasek tej sesji pokazuje, najnowszy pierwszy. */
       klucze: Shaped<string[]>
       /** Policzone wiersze paska tej sesji. */

@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Wiersz } from '../types'
-import { czysc, dopisz, klucz, opis, podsumuj, przytnij, sprawdz, wiek } from './liczenie'
+import type { Miernik, Wiersz } from '../types'
+import { czysc, dopisz, doResetu, klucz, kontekstProcent, mierniki, opis, podsumuj, przytnij, sprawdz, wiek } from './liczenie'
 import type { Projekt } from './liczenie'
 
 const NARZEDZIE = 'mcp__postep__melduj'
@@ -15,6 +15,7 @@ const SWIEZY_DNI = 14
 const klucze = atom({ plugin: 'postep', key: 'klucze' } as const, [], { shape: 'klucze-1' })
 const wiersze = atom({ plugin: 'postep', key: 'wiersze' } as const, [], { shape: 'wiersze-1' })
 const ukryty = atom({ plugin: 'postep', key: 'ukryty' } as const, false)
+const uzycie = atom({ plugin: 'postep', key: 'uzycie' } as const, { mierniki: [] }, { shape: 'uzycie-1' })
 
 const OPIS_NARZEDZIA = [
   'Melduje postęp projektu przekładowego (tłumaczeniowego) albo prawnego. Pasek nad polem wpisywania pokazuje wtedy',
@@ -57,6 +58,19 @@ async function odswiez($: EngineInterface, m?: Magazyn): Promise<Wiersz[]> {
   await update($, wiersze, () => lista)
 
   return lista
+}
+
+/** Czyta kontekst i limity planu (jak /context i pasek stanu) i zapisuje je dla dolnego wiersza. */
+async function odswiezUzycie($: EngineInterface): Promise<void> {
+  try {
+    const u = await $.session.usage({ breakdown: 'summary' })
+    const nowe = mierniki(kontekstProcent(u.context), u.rateLimits)
+    if (JSON.stringify(nowe) !== JSON.stringify((await read($, uzycie)).mierniki)) {
+      await update($, uzycie, () => ({ mierniki: nowe }))
+    }
+  } catch {
+    // Sesja jeszcze nie związana albo brak odczytu: wiersz zostaje, jaki był.
+  }
 }
 
 const naGore = (lista: readonly string[], k: string): string[] => [k, ...lista.filter(x => x !== k)].slice(0, W_PASKU)
@@ -123,8 +137,24 @@ export const register: Register = on => {
     const juz = await read($, klucze)
     await update($, klucze, () => [...juz, ...zFolderu.filter(k => !juz.includes(k))].slice(0, W_PASKU))
     await odswiez($, m)
+    await odswiezUzycie($)
 
     return next(e)
+  })
+
+  // Koniec tury i ruch limitu planu to chwile, gdy liczby dolnego wiersza się zmieniają.
+  on('turn.complete', async ($, e, next) => {
+    const wynik = await next(e)
+    if (e.agentId === undefined) await odswiezUzycie($)
+
+    return wynik
+  })
+
+  on('session.measure', async ($, e, next) => {
+    const wynik = await next(e)
+    await odswiezUzycie($)
+
+    return wynik
   })
 
   on('tool.run', { tool: NARZEDZIE }, async ($, e) => {
@@ -206,14 +236,40 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
+    if (await read($, ukryty)) return next(e)
     const lista = await read($, wiersze)
-    if (lista.length === 0 || (await read($, ukryty))) return next(e)
+    const dolny = (await read($, uzycie)).mierniki
+    if (lista.length === 0 && dolny.length === 0) return next(e)
 
     const { Box, Text } = $.ui.resolve(e)
-    // Projekt zajmuje trzy wiersze (nazwa z procentem, wykres, szczegóły) i wiersz odstępu.
-    const miejsce = Math.max(1, Math.min(lista.length, Math.floor((e.props.maxRows + 1) / 4)))
+    // Projekt zajmuje trzy wiersze (nazwa z procentem, wykres, szczegóły) i wiersz odstępu;
+    // dolny wiersz z kontekstem i limitami – jeden i odstęp.
+    const naDolny = dolny.length > 0 ? 2 : 0
+    const miejsce = Math.min(lista.length, Math.max(lista.length > 0 ? 1 : 0, Math.floor((e.props.maxRows - naDolny + 1) / 4)))
     // W terminalu wykres ma wysokość jednego wiersza; gdzie indziej jest cienką kreską.
     const gruby = e.surface === 'terminal' ? 1 : 0.45
+    const teraz = await $.clock.now()
+    const kolor = (procent: number) => (procent >= 90 ? 'error' : procent >= 70 ? 'warning' : 'suggestion')
+    const wskaznik = (m: Miernik) => (
+      <Box key={`uzycie-${m.etykieta}`} flexDirection="row" columnGap={1} alignItems="center">
+        <Text dimColor size="footnote">{m.etykieta}</Text>
+        {m.procent === undefined ? (
+          <Text dimColor size="footnote">brak odczytu</Text>
+        ) : (
+          <Box flexDirection="row" columnGap={1} alignItems="center">
+            <Box width={8} height={gruby} backgroundColor="userMessageBackground">
+              <Box width={`${Math.min(100, m.procent)}%`} height={gruby} backgroundColor={kolor(m.procent)} />
+            </Box>
+            <Text weight="semibold" size="footnote" tabular {...(m.procent >= 70 ? { color: kolor(m.procent) } : {})}>
+              {`${m.procent}%`}
+            </Text>
+            {m.reset !== undefined && m.reset > teraz && (
+              <Text dimColor size="footnote">{doResetu(m.reset - teraz)}</Text>
+            )}
+          </Box>
+        )}
+      </Box>
+    )
 
     return (
       <Box flexDirection="column" width="100%" rowGap={1} paddingX={e.surface === 'terminal' ? 0 : 1}>
@@ -240,6 +296,11 @@ export const register: Register = on => {
             </Box>
           )
         })}
+        {dolny.length > 0 && (
+          <Box key="postep-uzycie" flexDirection="row" flexWrap="wrap" columnGap={3} rowGap={0.25}>
+            {dolny.map(wskaznik)}
+          </Box>
+        )}
       </Box>
     )
   })
