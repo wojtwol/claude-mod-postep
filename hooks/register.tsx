@@ -374,7 +374,8 @@ export const register: Register = on => {
       <Box flexDirection="column" width="100%" rowGap={1} paddingX={e.surface === 'terminal' ? 0 : 1}>
         {lista.slice(0, miejsce).map(w => {
           const gotowe = w.zrobione >= w.wszystkie
-          const wypelnienie = Math.min(100, Math.max(0, (w.zrobione / w.wszystkie) * 100))
+          // Desktop przyjmuje tylko całe procenty: „75.9%” odrzuca cały wiersz moda, z kółkami.
+          const wypelnienie = gotowe ? 100 : Math.min(99, Math.max(0, Math.round(w.procent)))
 
           return (
             <Box key={`postep-${w.klucz}`} flexDirection="column" width="100%" rowGap={0.25}>

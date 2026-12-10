@@ -222,6 +222,63 @@ test('dolny wiersz: kółka kontekstu, limitu 5 h i limitu 7 dni, także bez pro
   await term.unmount()
 })
 
+test('pasek zamontowany przed startem sesji rysuje kółka i plik, gdy dane przyjdą', async ($, on) => {
+  mock.clock(on, { now: Date.parse('2026-12-10T12:00:00Z') })
+  mock.store(on)
+  POCZATEK(on)
+  on('session.cwd', () => ({ value: 'C:/x' }))
+  on('session.usage', () => ({
+    value: {
+      startedAt: 0,
+      context: { tokens: 460_000, window: 1_000_000, percent: 46 },
+      rateLimits: [{ kind: 'seven_day', percentUsed: 44.4, resetsAt: '2026-12-13T12:00:00Z' }],
+    },
+  }))
+
+  // Prawdziwa kolejność: aplikacja pyta o pasek, zanim start sesji zapisze dane.
+  const ui = await $.ui.mount({ ...PASEK, surface: 'desktop' })
+  await $.session.start({ cwd: 'C:/x', surface: 'desktop', isInteractive: true })
+  expect((await ui.findAll({ type: 'Svg' })).map(k => k.props.alt)).toEqual([
+    'kontekst: 46%',
+    'limit 5 h: brak odczytu',
+    'limit 7 dni: 44%',
+  ])
+
+  await $.tool.run({ tool_use_id: 'toolu_5', tool: NARZEDZIE, projekt: 'opinia', jednostka: 'pytania', zrobione: 3, wszystkie: 10 })
+  expect((await ui.find({ type: 'Text', text: /^30%$/ }))?.text).toBe('30%')
+  await ui.unmount()
+})
+
+test('postęp z ułamkiem procentu rysuje się na desktopie: szerokość wykresu w całych procentach', async ($, on) => {
+  mock.clock(on, { now: 10 * 60 * MIN })
+  mock.store(on, {
+    projekty: {
+      'akta · przekład': {
+        projekt: 'akta',
+        etap: 'przekład',
+        jednostka: 'strony',
+        zrobione: 4449,
+        wszystkie: 5861,
+        historia: [{ t: 9 * 60 * MIN, z: 4449 }],
+        sesja: 'S1',
+        utworzono: 9 * 60 * MIN,
+        aktualizacja: 9 * 60 * MIN,
+      },
+    },
+  })
+  POCZATEK(on)
+
+  await $.session.start({ cwd: 'C:/x', surface: 'desktop', isInteractive: true })
+  // 4449 / 5861 = 75,9…%: desktop odrzuca „75.909…%” razem z całym wierszem moda.
+  for (const surface of ['desktop', 'vscode', 'mobile', 'terminal'] as const) {
+    const ui = await $.ui.mount({ ...PASEK, surface })
+    expect((await ui.find({ type: 'Text', text: /^75%$/ }))?.text).toBe('75%')
+    const szerokosci = (await ui.findAll({ type: 'Box' })).map(b => b.props.width).filter(w => typeof w === 'string' && w !== '100%')
+    expect(szerokosci).toEqual(['75%'])
+    await ui.unmount()
+  }
+})
+
 test('pasek pokazuje najświeższy odczyt limitów z dowolnej sesji konta, a stary go nie przykrywa', async ($, on) => {
   const zegar = mock.clock(on, { now: Date.parse('2026-12-10T12:00:00Z') })
   // Inna sesja tego konta zapisała 2 h temu: 50% limitu 7 dni.
