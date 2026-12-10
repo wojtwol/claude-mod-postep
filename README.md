@@ -10,7 +10,7 @@ Najprościej: napisz swojemu Claude Code (aplikacja desktopowa, karta Code, albo
 Zainstaluj mi mod z https://github.com/wojtwol/claude-mod-postep
 ```
 
-Nic więcej nie trzeba: mod sam przypomina Claude'owi o meldowaniu postępu, bez dopisywania czegokolwiek do `CLAUDE.md`.
+Claude zainstaluje mod dla wszystkich sesji i dopisze do Twojego globalnego pliku instrukcji (`CLAUDE.md`) krótką regułę: w projektach tłumaczeniowych meldować postęp. Poprosi Cię o zgodę na oba kroki.
 
 ### Dla Claude'a, który instaluje ten mod
 
@@ -21,16 +21,25 @@ Nic więcej nie trzeba: mod sam przypomina Claude'owi o meldowaniu postępu, bez
    claude plugin install postep@wojtwol-mody --scope user
    ```
 3. Potwierdź poleceniem `claude plugin list`, że `postep@wojtwol-mody` jest włączony.
-4. Napisz osobie, że pasek pojawi się po pierwszym meldunku postępu w projekcie tłumaczeniowym (w nowych sesjach; w bieżącej może od razu), a `/postep` pokazuje listę projektów.
+4. Dopisz regułę do globalnego pliku instrukcji osoby: `~/.claude/CLAUDE.md` (Windows: `%USERPROFILE%\.claude\CLAUDE.md`; jeśli go nie ma, utwórz go). Jeśli nie ma w nim jeszcze sekcji „Postęp projektów tłumaczeniowych (mod postep)”, dopisz na jego końcu dokładnie ten tekst (bez wcięcia), a reszty pliku nie zmieniaj:
+   ```
+   ## Postęp projektów tłumaczeniowych (mod postep)
 
-Ręcznie, w sesji Claude Code w terminalu: `/plugin install postep --marketplace wojtwol/claude-mod-postep` (na pytanie `Add marketplace?` – `y`, zakres `user`). W aplikacji desktopowej: + obok pola wpisywania, Plugins, Add marketplace z `wojtwol/claude-mod-postep`, potem Add plugin.
+   W każdym projekcie tłumaczeniowym postęp meldujemy narzędziem `melduj` (mod postep): na początku
+   pracy nad pozycją albo dokumentem i po każdej partii (segmenty, strony), łącznie dla etapu
+   (przekład, weryfikacja, redakcja); przy kilku agentach melduje koordynator. Liczby zliczone, nie
+   szacowane; ten sam projekt zawsze pod tą samą nazwą.
+   ```
+5. Napisz osobie, że pasek pojawi się po pierwszym meldunku postępu w projekcie tłumaczeniowym (w nowych sesjach; w bieżącej może od razu), a `/postep` pokazuje listę projektów.
+
+Ręcznie, w sesji Claude Code w terminalu: `/plugin install postep --marketplace wojtwol/claude-mod-postep` (na pytanie `Add marketplace?` – `y`, zakres `user`). W aplikacji desktopowej: + obok pola wpisywania, Plugins, Add marketplace z `wojtwol/claude-mod-postep`, potem Add plugin. Potem dopisz regułę z kroku 4 do swojego `CLAUDE.md`.
 
 Aktualizacja do nowszej wersji: `claude plugin marketplace update wojtwol-mody`, potem `claude plugin update postep@wojtwol-mody`.
 
 ## Jak działa
 
 - Claude melduje postęp narzędziem `melduj` (`mcp__postep__melduj`): projekt, etap (opcjonalnie), jednostka (segmenty, strony, pozycje, pytania…), liczby „zrobione” i „wszystkie”. Liczby zliczone, łącznie dla całego etapu; przy kilku agentach melduje koordynator.
-- Reguła meldowania jest w prompcie systemowym (sekcja `postep:regula`) każdej rozmowy, która ma narzędzie `melduj`; pomijana w przebiegach bez ekranu (`-p`) i z `--bare`. Podagent nie melduje – melduje sesja główna.
+- Reguła meldowania stoi w globalnym `CLAUDE.md` (krok 4 instalacji), a dodatkowo mod dopisuje ją do promptu systemowego (sekcja `postep:regula`) każdej rozmowy, która ma narzędzie `melduj`; pomija przebiegi bez ekranu (`-p`) i z `--bare`. Podagent nie melduje – melduje sesja główna.
 - Pasek pokazuje nazwę, wykres, procent, liczby, tempo na godzinę i czas pracy do końca. Najwyżej 3 projekty naraz.
 - Szacunek: przyrosty między meldunkami przez czas między nimi. Odstęp dłuższy niż 90 min to przerwa – liczy się jako 90 min, gdy coś w nim przybyło, a jako zero, gdy nic. Szacunek pojawia się, gdy przybyło coś w co najmniej minucie pracy. Procent zaokrąglany w dół: 100% dopiero przy „zrobione = wszystkie”.
 - Każdy etap ma osobne tempo. Pamięć moda trzyma do 100 projektów i 60 ostatnich meldunków każdego.
